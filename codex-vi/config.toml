@@ -1,0 +1,6 @@
+# Build settings for this font. Anything left out uses the defaults in tools/build.py.
+
+[preview]
+background = "#ffffff"  # papyrus
+text = "#2b2118"        # ink
+accent = "#821550"      # the font's name

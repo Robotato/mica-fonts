@@ -5,7 +5,7 @@
   "scripts": {
     "check": "hashfont check ../codex-vi/src/codex-vi.txt",
     "edit": "hashfont edit ../codex-vi/src/codex-vi.txt",
-    "build": "uv run --locked build.py ../codex-vi"
+    "build": "uv run --locked build.py"
   },
   "engines": {
     "node": ">=18"

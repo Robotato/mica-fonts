@@ -1,21 +1,33 @@
 # /// script
-# requires-python = ">=3.10"
+# requires-python = ">=3.11"
 # dependencies = ["fonttools==4.60.1", "brotli==1.1.0"]
 # ///
-"""Compile <font folder>/src/*.txt to <font folder>/download/ (TTF, WOFF2, BDF, license).
+"""Compile <font folder>/src/*.txt to <font folder>/download/ (TTF, WOFF2, BDF, license),
+and draw <font folder>/preview.svg for the README.
 
-Usage, from tools/: npm run build    (or: uv run --locked build.py ../codex-vi)
+Usage, from tools/:
+    npm run build                           every font in the repo
+    uv run --locked build.py ../codex-vi    only the fonts named
+
+A font folder needs src/*.txt and OFL.txt, whose first line is the copyright notice.
+An optional config.toml overrides the DEFAULTS below.
 
 hashfont draws the outlines; this script then fills in metadata that hashfont
-does not write: the monospace flags and the full license text and URL.
+does not write: the full license text and URL, and the monospace flags for fonts
+whose source sets `fixed-width`.
 """
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import tomllib
+import unicodedata
 from pathlib import Path
+from xml.sax.saxutils import escape
 
+from fontTools.pens.svgPathPen import SVGPathPen
+from fontTools.pens.transformPen import TransformPen
 from fontTools.ttLib import TTFont
 
 TOOLS = Path(__file__).resolve().parent
@@ -31,9 +43,54 @@ LICENSE_URL = "https://openfontlicense.org"
 # rebuilding an unchanged source gives byte-identical files and no spurious git diffs.
 TIMESTAMP = 1767225600 + 2082844800
 
+# Settings that a font's config.toml can override, under the same names.
+DEFAULTS = {
+    "preview": {
+        "background": "#ffffff",
+        "text": "#000000",
+        "accent": "#000000",  # the font's name
+        "sample": "Sphinx of black quartz, judge my vow.",  # contains every letter of the alphabet
+    }
+}
+PREVIEW_COLUMNS = 26  # characters per row, so the plain alphabet fills one row exactly
 
-def patch_ttf(font: TTFont, copyright_line: str) -> int:
-    """Set monospace flags and license metadata. Returns the advance width in font units."""
+
+def load_config(folder: Path) -> dict:
+    """DEFAULTS, overridden by the font's config.toml. Stops on typos instead of ignoring them."""
+    path = folder / "config.toml"
+    given = tomllib.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    for section, values in given.items():
+        if section not in DEFAULTS or not isinstance(values, dict):
+            sys.exit(f"{path}: unknown section or setting {section!r}; sections are {list(DEFAULTS)}")
+        for key, value in values.items():
+            if key not in DEFAULTS[section]:
+                sys.exit(f"{path}: unknown setting {key!r} in [{section}]; choose from {list(DEFAULTS[section])}")
+            if not isinstance(value, str):
+                sys.exit(f"{path}: {key} must be text in quotes")
+            if key != "sample" and not re.fullmatch(r"#[0-9a-fA-F]{6}", value):
+                sys.exit(f'{path}: {key} must be a color like "#821550", not {value!r}')
+    return {section: values | given.get(section, {}) for section, values in DEFAULTS.items()}
+
+
+def is_monospaced(source: Path) -> bool:
+    """A font is meant to be monospaced when its source sets `fixed-width`."""
+    return re.search(r"^fixed-width\s+[1-9]", source.read_text(encoding="utf-8"), flags=re.M) is not None
+
+
+def pixel_size(font: TTFont) -> int:
+    """Font units per drawn pixel."""
+    return font["head"].unitsPerEm // font["head"].lowestRecPPEM
+
+
+def patch_ttf(font: TTFont, copyright_line: str) -> None:
+    """Set the license metadata and the fixed timestamp."""
+    for name_id, text in ((0, copyright_line), (13, LICENSE_TEXT), (14, LICENSE_URL)):
+        font["name"].setName(text, name_id, 3, 1, 0x409)  # Windows, Unicode, US English
+    font["head"].created = font["head"].modified = TIMESTAMP
+
+
+def mark_monospaced(font: TTFont) -> int:
+    """Set the monospace flags. Returns the advance width in pixels."""
     hmtx = font["hmtx"]
     widths = {hmtx[g][0] for g in font.getGlyphOrder() if g != ".notdef"}
     if len(widths) != 1:
@@ -42,7 +99,7 @@ def patch_ttf(font: TTFont, copyright_line: str) -> int:
 
     # hashfont's "missing glyph" box is always 4 px wide. Give it the common advance, and
     # move it right by one pixel so it sits nearer the middle of the cell.
-    pixel = font["head"].unitsPerEm // font["head"].lowestRecPPEM  # font units per pixel
+    pixel = pixel_size(font)
     box = font["glyf"][".notdef"]
     box.coordinates.translate((pixel, 0))
     box.recalcBounds(font["glyf"])
@@ -54,45 +111,136 @@ def patch_ttf(font: TTFont, copyright_line: str) -> int:
     font["OS/2"].panose.bProportion = 9  # monospaced
     font["OS/2"].xAvgCharWidth = advance
 
-    for name_id, text in ((0, copyright_line), (13, LICENSE_TEXT), (14, LICENSE_URL)):
-        font["name"].setName(text, name_id, 3, 1, 0x409)  # Windows, Unicode, US English
-
-    font["head"].created = font["head"].modified = TIMESTAMP
     return advance // pixel
 
 
-def patch_bdf(text: str, advance_px: int, copyright_line: str) -> str:
-    """Mark the BDF as character-cell ("C") spaced, with its average width in tenths of a pixel."""
+def patch_bdf(text: str, advance_px: int | None, copyright_line: str) -> str:
+    """Set the copyright and, for a monospaced font, the character-cell ("C") spacing.
+
+    advance_px is None for a proportional font. The BDF gives widths in tenths of a pixel.
+    """
+    text = re.sub(r'^COPYRIGHT ".*"$', lambda _: f'COPYRIGHT "{copyright_line}"', text, flags=re.M)
+    if advance_px is None:
+        return text
     text, n = re.subn(r"^(FONT .*)-P-\d+-", rf"\g<1>-C-{advance_px * 10}-", text, flags=re.M)
     if n != 1:
         sys.exit("Unexpected FONT line in the BDF: has hashfont's output changed?")
-    return re.sub(r'^COPYRIGHT ".*"$', f'COPYRIGHT "{copyright_line}"', text, flags=re.M)
+    return text
 
 
-def main() -> None:
-    if len(sys.argv) != 2:
-        sys.exit(__doc__)
-    if not HASHFONT.exists():
-        sys.exit("hashfont is not installed: run `npm ci` in tools/ first")
-    folder = Path(sys.argv[1]).resolve()
-    copyright_line = (folder / "OFL.txt").read_text().splitlines()[0]  # single source of truth
+def preview_rows(font: TTFont) -> list[str]:
+    """Every visible character in the font, grouped by kind and wrapped to PREVIEW_COLUMNS."""
+    groups: dict[int, list[str]] = {i: [] for i in range(5)}
+    for char in map(chr, sorted(font.getBestCmap())):
+        kind = unicodedata.category(char)
+        if kind == "Zs":  # spaces have nothing to show
+            continue
+        if kind[0] == "L":
+            # 0 plain capitals, 1 plain lowercase, 3 other capitals, 4 other lowercase
+            groups[(0 if char.isascii() else 3) + (0 if kind == "Lu" else 1)].append(char)
+        else:
+            groups[2].append(char)  # digits, punctuation and symbols
+    return [
+        "".join(group[i : i + PREVIEW_COLUMNS])
+        for group in groups.values()
+        for i in range(0, len(group), PREVIEW_COLUMNS)
+    ]
+
+
+def draw_preview(font: TTFont, style: dict) -> str:
+    """An SVG with the font's name, a sample sentence and every character.
+
+    Coordinates are in font pixels. The letters are outlines, so viewers need no font installed.
+    """
+    glyphs, cmap, pixel = font.getGlyphSet(), font.getBestCmap(), pixel_size(font)
+    ascent, line = font["hhea"].ascent // pixel, font["head"].lowestRecPPEM
+    margin, gap = 10, 4  # around the image, and between rows of the character table
+    cell = max(font["hmtx"][g][0] for g in cmap.values()) // pixel + 3  # looser than running text
+    shapes = []
+    right = 0  # right edge of the widest line drawn so far
+
+    def put(text: str, y: int, scale: int, color: str, step: int | None = None) -> None:
+        """Draw one line: `step` pixels per character, or each character's own width if None."""
+        nonlocal right
+        pen, x = SVGPathPen(glyphs), margin
+        for char in text:
+            glyph = glyphs[cmap[ord(char)]]
+            # SVG y points down and font y points up, hence the negative vertical scale
+            glyph.draw(TransformPen(pen, (scale / pixel, 0, 0, -scale / pixel, x, y + ascent * scale)))
+            right = max(right, x + glyph.width // pixel * scale)
+            x += (step or glyph.width // pixel) * scale
+        shapes.append(f'<path fill="{color}" d="{pen.getCommands()}"/>')
+
+    def drawable(text: str) -> bool:
+        return all(ord(char) in cmap for char in text)
+
+    name = font["name"].getDebugName(1)
+    y = margin
+    # A font may lack some of these letters (capitals only, for example): try capitals, then skip.
+    for text, scale, color, space in (
+        (name, 3, style["accent"], gap),
+        (style["sample"], 1, style["text"], 2 * gap),
+    ):
+        text = next((t for t in (text, text.upper()) if drawable(t)), None)
+        if text is None:
+            print(f"  note: {name} lacks some letters of its name or sample text; left out of the preview")
+            continue
+        put(text, y, scale, color)
+        y += scale * line + space
+    for row in preview_rows(font):
+        put(row, y, 1, style["text"], cell)
+        y += line + gap
+    width, height = right - 1 + margin, y - gap + margin  # -1: the empty column after the last letter
+    zoom = 3  # screen pixels per font pixel at natural size
+    return (
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{width * zoom}" height="{height * zoom}" '
+        f'viewBox="0 0 {width} {height}" shape-rendering="crispEdges" role="img">\n'
+        f"<title>{escape(name)}: every character in the font</title>\n"
+        f'<rect width="{width}" height="{height}" fill="{style["background"]}"/>\n'
+        + "\n".join(shapes) + "\n</svg>\n"
+    )
+
+
+def build(folder: Path) -> None:
+    """Build every source in one font folder."""
+    sources = sorted((folder / "src").glob("*.txt"))
+    license_file = folder / "OFL.txt"
+    if not sources or not license_file.exists():
+        sys.exit(f"{folder}: a font folder needs src/*.txt and OFL.txt")
+    config = load_config(folder)
+    copyright_line = license_file.read_text(encoding="utf-8").splitlines()[0]  # single source of truth
     download = folder / "download"
     download.mkdir(exist_ok=True)
     # The OFL must accompany every copy, so the download folder is complete on its own.
-    shutil.copyfile(folder / "OFL.txt", download / "OFL.txt")
+    shutil.copyfile(license_file, download / "OFL.txt")
 
-    for source in sorted((folder / "src").glob("*.txt")):
+    for source in sources:
         with tempfile.TemporaryDirectory() as tmp:
             subprocess.run([HASHFONT, "build", source, "-o", tmp], check=True, stdout=subprocess.DEVNULL)
             raw = Path(tmp) / source.stem
             font = TTFont(raw.with_suffix(".ttf"), recalcTimestamp=False)
-            advance_px = patch_ttf(font, copyright_line)
+            patch_ttf(font, copyright_line)
+            advance_px = mark_monospaced(font) if is_monospaced(source) else None
             font.save(download / f"{source.stem}.ttf")
+            # A folder with several styles (regular, bold...) gets one preview for each.
+            preview = "preview.svg" if len(sources) == 1 else f"preview-{source.stem}.svg"
+            (folder / preview).write_text(draw_preview(font, config["preview"]), encoding="utf-8")
             font.flavor = "woff2"
             font.save(download / f"{source.stem}.woff2")
-            bdf = patch_bdf(raw.with_suffix(".bdf").read_text(), advance_px, copyright_line)
-            (download / f"{source.stem}.bdf").write_text(bdf)
-        print(f"{source.stem}: every glyph advances {advance_px} px; wrote TTF, WOFF2 and BDF to {download}")
+            bdf = patch_bdf(raw.with_suffix(".bdf").read_text(encoding="utf-8"), advance_px, copyright_line)
+            (download / f"{source.stem}.bdf").write_text(bdf, encoding="utf-8")
+        spacing = f"monospaced, {advance_px} px per character" if advance_px else "proportional"
+        print(f"{source.stem}: {spacing}; wrote TTF, WOFF2, BDF and {preview} in {folder}")
+
+
+def main() -> None:
+    if not HASHFONT.exists():
+        sys.exit("hashfont is not installed: run `npm ci` in tools/ first")
+    folders = [Path(arg).resolve() for arg in sys.argv[1:]]
+    # No arguments: every folder beside tools/ that has a src/ with font sources
+    folders = folders or sorted({source.parent.parent for source in TOOLS.parent.glob("*/src/*.txt")})
+    for folder in folders:
+        build(folder)
 
 
 if __name__ == "__main__":
