@@ -2,14 +2,15 @@
 # requires-python = ">=3.10"
 # dependencies = ["fonttools==4.60.1", "brotli==1.1.0"]
 # ///
-"""Compile <font folder>/src/*.txt to <font folder>/dist/ (TTF, WOFF2, BDF).
+"""Compile <font folder>/src/*.txt to <font folder>/download/ (TTF, WOFF2, BDF, license).
 
-Usage: npm run build    (or: uv run --locked scripts/build.py "Codex VI")
+Usage, from tools/: npm run build    (or: uv run --locked build.py ../codex-vi)
 
 hashfont draws the outlines; this script then fills in metadata that hashfont
 does not write: the monospace flags and the full license text and URL.
 """
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -17,8 +18,8 @@ from pathlib import Path
 
 from fontTools.ttLib import TTFont
 
-REPO = Path(__file__).resolve().parent.parent
-HASHFONT = REPO / "node_modules" / ".bin" / "hashfont"  # the version pinned in package-lock.json
+TOOLS = Path(__file__).resolve().parent
+HASHFONT = TOOLS / "node_modules" / ".bin" / "hashfont"  # the version pinned in package-lock.json
 
 LICENSE_TEXT = (
     "This Font Software is licensed under the SIL Open Font License, Version 1.1. "
@@ -72,11 +73,13 @@ def main() -> None:
     if len(sys.argv) != 2:
         sys.exit(__doc__)
     if not HASHFONT.exists():
-        sys.exit("hashfont is not installed: run `npm ci` first")
+        sys.exit("hashfont is not installed: run `npm ci` in tools/ first")
     folder = Path(sys.argv[1]).resolve()
     copyright_line = (folder / "OFL.txt").read_text().splitlines()[0]  # single source of truth
-    dist = folder / "dist"
-    dist.mkdir(exist_ok=True)
+    download = folder / "download"
+    download.mkdir(exist_ok=True)
+    # The OFL must accompany every copy, so the download folder is complete on its own.
+    shutil.copyfile(folder / "OFL.txt", download / "OFL.txt")
 
     for source in sorted((folder / "src").glob("*.txt")):
         with tempfile.TemporaryDirectory() as tmp:
@@ -84,12 +87,12 @@ def main() -> None:
             raw = Path(tmp) / source.stem
             font = TTFont(raw.with_suffix(".ttf"), recalcTimestamp=False)
             advance_px = patch_ttf(font, copyright_line)
-            font.save(dist / f"{source.stem}.ttf")
+            font.save(download / f"{source.stem}.ttf")
             font.flavor = "woff2"
-            font.save(dist / f"{source.stem}.woff2")
+            font.save(download / f"{source.stem}.woff2")
             bdf = patch_bdf(raw.with_suffix(".bdf").read_text(), advance_px, copyright_line)
-            (dist / f"{source.stem}.bdf").write_text(bdf)
-        print(f"{source.stem}: every glyph advances {advance_px} px; wrote TTF, WOFF2 and BDF to {dist}")
+            (download / f"{source.stem}.bdf").write_text(bdf)
+        print(f"{source.stem}: every glyph advances {advance_px} px; wrote TTF, WOFF2 and BDF to {download}")
 
 
 if __name__ == "__main__":
