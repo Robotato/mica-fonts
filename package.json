@@ -1,0 +1,16 @@
+{
+  "name": "fonts",
+  "private": true,
+  "description": "Pixel fonts drawn as text and compiled with hashfont",
+  "scripts": {
+    "check": "hashfont check \"Codex VI/src/codex-vi.txt\"",
+    "edit": "hashfont edit \"Codex VI/src/codex-vi.txt\"",
+    "build": "uv run --locked scripts/build.py \"Codex VI\""
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "devDependencies": {
+    "hashfont": "0.17.0"
+  }
+}

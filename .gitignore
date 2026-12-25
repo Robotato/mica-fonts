@@ -1,0 +1,3 @@
+node_modules/
+# Scratch output such as proof images; release files live in <font>/dist/
+build/
