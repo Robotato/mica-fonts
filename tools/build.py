@@ -47,9 +47,16 @@ TIMESTAMP = 1767225600 + 2082844800
 DEFAULTS = {
     "preview": {
         "background": "#ffffff",
-        "text": "#000000",
+        "text": "#000000",  # the character table
         "accent": "#000000",  # the font's name
+        # Texts are one string, or a list with one string per line; [] leaves them out. Their colors
+        # are one color for all lines, or a list with one per line. Lines are not wrapped, and long
+        # ones widen the image: the character table is as wide as 37 characters at size 1, or 18 at size 2.
+        "subheading": [],
+        "subheading_color": "#000000",
+        "subheading_size": 2,  # whole multiples keep the pixels square; the name is size 3
         "sample": "Sphinx of black quartz, judge my vow.",  # contains every letter of the alphabet
+        "sample_color": "#000000",
     }
 }
 PREVIEW_COLUMNS = 26  # characters per row, so the plain alphabet fills one row exactly
@@ -65,11 +72,29 @@ def load_config(folder: Path) -> dict:
         for key, value in values.items():
             if key not in DEFAULTS[section]:
                 sys.exit(f"{path}: unknown setting {key!r} in [{section}]; choose from {list(DEFAULTS[section])}")
-            if not isinstance(value, str):
-                sys.exit(f"{path}: {key} must be text in quotes")
-            if key != "sample" and not re.fullmatch(r"#[0-9a-fA-F]{6}", value):
-                sys.exit(f'{path}: {key} must be a color like "#821550", not {value!r}')
-    return {section: values | given.get(section, {}) for section, values in DEFAULTS.items()}
+            if key == "subheading_size":
+                if type(value) is not int or not 1 <= value <= 3:
+                    sys.exit(f"{path}: {key} must be 1, 2 or 3, not {value!r}")
+                continue
+            can_list = key.removesuffix("_color") in ("subheading", "sample")
+            for item in value if can_list and isinstance(value, list) else [value]:
+                if not isinstance(item, str):
+                    sys.exit(f"{path}: {key} must be text in quotes" + (", or a list of them" if can_list else ""))
+                if key not in ("subheading", "sample") and not re.fullmatch(r"#[0-9a-fA-F]{6}", item):
+                    sys.exit(f'{path}: {key} must be a color like "#821550", not {item!r}')
+    config = {section: values | given.get(section, {}) for section, values in DEFAULTS.items()}
+
+    # From here on, each text and its colors are lists of equal length.
+    preview = config["preview"]
+    for key in ("subheading", "sample"):
+        if isinstance(preview[key], str):
+            preview[key] = [preview[key]]
+        lines, colors = preview[key], preview[f"{key}_color"]
+        if isinstance(colors, str):
+            preview[f"{key}_color"] = [colors] * len(lines)
+        elif len(colors) != len(lines):
+            sys.exit(f"{path}: {key}_color has {len(colors)} color(s) for {len(lines)} {key} line(s); use one color, or one per line")
+    return config
 
 
 def is_monospaced(source: Path) -> bool:
@@ -148,7 +173,7 @@ def preview_rows(font: TTFont) -> list[str]:
 
 
 def draw_preview(font: TTFont, style: dict) -> str:
-    """An SVG with the font's name, a sample sentence and every character.
+    """An SVG with the font's name, sub-heading, sample lines and every character.
 
     Coordinates are in font pixels. The letters are outlines, so viewers need no font installed.
     """
@@ -175,18 +200,19 @@ def draw_preview(font: TTFont, style: dict) -> str:
         return all(ord(char) in cmap for char in text)
 
     name = font["name"].getDebugName(1)
+    headings = [(name, 3, style["accent"])]
+    for key, scale in (("subheading", style["subheading_size"]), ("sample", 1)):
+        headings += [(text, scale, color) for text, color in zip(style[key], style[f"{key}_color"], strict=True)]
     y = margin
     # A font may lack some of these letters (capitals only, for example): try capitals, then skip.
-    for text, scale, color, space in (
-        (name, 3, style["accent"], gap),
-        (style["sample"], 1, style["text"], 2 * gap),
-    ):
-        text = next((t for t in (text, text.upper()) if drawable(t)), None)
+    for wanted, scale, color in headings:
+        text = next((t for t in (wanted, wanted.upper()) if drawable(t)), None)
         if text is None:
-            print(f"  note: {name} lacks some letters of its name or sample text; left out of the preview")
+            print(f"  note: {name} lacks some letters of {wanted!r}; left out of the preview")
             continue
         put(text, y, scale, color)
-        y += scale * line + space
+        y += scale * line + gap
+    y += gap  # extra space before the character table
     for row in preview_rows(font):
         put(row, y, 1, style["text"], cell)
         y += line + gap

@@ -1,6 +1,11 @@
 # Build settings for this font. Anything left out uses the defaults in tools/build.py.
 
 [preview]
-background = "#ffffff"  # papyrus
-text = "#2b2118"        # ink
-accent = "#821550"      # the font's name
+subheading = "I am the speaking of my name."
+subheading_size = 1
+sample = "Sphinx of black quartz, judge my vow."
+background = "#fef9f5"
+text = "#2b2118"
+accent = "#821550" # the font's name
+subheading_color = "#821550"
+sample_color = "#2b2118"

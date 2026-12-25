@@ -2,9 +2,9 @@
 
 Pixel fonts by Mica Yang.
 
-| Font | Download | License |
-|---|---|---|
-| **Codex VI**: monospaced, 8-bit meets Coptic script | [`codex-vi/download/`](codex-vi/download/) | [OFL 1.1](codex-vi/OFL.txt) |
+| Font | Type | Description | Download | License |
+|---|---|---|---|---|
+| **Codex VI** | monospace (6-pixel wide glyphs) | 8-bit meets Coptic script. Inspired by retro tech and ancient Gnostic texts. Hand-drawn in hashfont. | [`codex-vi/download/`](codex-vi/download/) | [OFL 1.1](codex-vi/OFL.txt) |
 
 ![Codex VI: the name, a sample sentence and every character in the font](codex-vi/preview.svg)
 
