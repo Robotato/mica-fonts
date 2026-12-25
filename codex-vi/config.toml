@@ -1,7 +1,7 @@
 # Build settings for this font. Anything left out uses the defaults in tools/build.py.
 
 [preview]
-subheading = "I am the speaking of my name."
+subheading = "“I am the speaking of my name.”"
 subheading_size = 1
 sample = "Sphinx of black quartz, judge my vow."
 background = "#fef9f5"

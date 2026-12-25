@@ -2,11 +2,21 @@
 
 Pixel fonts by Mica Yang.
 
-| Font | Type | Description | Download | License |
-|---|---|---|---|---|
-| **Codex VI** | monospace (6-pixel wide glyphs) | 8-bit meets Coptic script. Inspired by retro tech and ancient Gnostic texts. Hand-drawn in hashfont. | [`codex-vi/download/`](codex-vi/download/) | [OFL 1.1](codex-vi/OFL.txt) |
+| Font | Type | Download | License |
+|---|---|---|---|
+| [**Codex VI**](#codex-vi) | Monospace, 6-pixel-wide glyphs | [`codex-vi/download/`](codex-vi/download/) | [OFL 1.1](codex-vi/OFL.txt) |
+
+## Codex VI
+
+8-bit meets ancient Gnostic texts. Inspired by *The Thunder, Perfect Mind* from Codex VI of the Nag Hammadi library, with some Latin letters drawn to resemble Coptic ones. Hand-drawn in [hashfont](https://github.com/TristanUlrich/hashfont).
 
 ![Codex VI: the name, a sample sentence and every character in the font](codex-vi/preview.svg)
+
+- **Sizes:** sharp at 12, 24, 36 px and other multiples of 12 (9, 18, 27 pt on Windows at 100% scaling). Turn off font smoothing if your app allows it.
+- **Languages:** English, German, Spanish, Portuguese, Italian, Swedish, Finnish
+- **License:** free to use, including commercially. You can modify and share it under the same license, but not sell the font by itself.
+
+Preview quotation: *The Thunder: Perfect Mind*, trans. Taussig, Calaway, Kotrosits, Lillie and Lasser (Palgrave Macmillan, 2010).
 
 ## Which file do I need?
 
