@@ -1,6 +1,6 @@
 # Fonts
 
-Pixel fonts by Mica Yang.
+Fonts by [me](https://robotato.github.io/).
 Let me know if you make something cool with them!
 
 | Font | Type | Download | License |
@@ -9,7 +9,7 @@ Let me know if you make something cool with them!
 
 ## Codex VI
 
-Codex VI is a free monospaced pixel font where 8-bit meets ancient Gnostic texts, with some Latin letters drawn to resemble Coptic ones. Inspired by *The Thunder, Perfect Mind* from Codex VI of the Nag Hammadi library. Hand-drawn in [hashfont](https://github.com/TristanUlrich/hashfont).
+Codex VI is a free monospaced pixel font where 8-bit meets ancient Gnostic texts, with some Latin letterforms swapped for Coptic lookalikes. Inspired by *The Thunder, Perfect Mind* from Codex VI of the Nag Hammadi library. Hand-drawn in [hashfont](https://github.com/TristanUlrich/hashfont).
 
 ![Codex VI: the name, a sample sentence and every character in the font](codex-vi/preview.svg)
 
